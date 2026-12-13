@@ -1,0 +1,46 @@
+name: Publish macOS release
+
+on:
+  push:
+    branches:
+      - 'publish/v*.*.*'
+
+concurrency:
+  group: dory-macos-stable
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the publisher
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/main
+          path: publisher
+          persist-credentials: false
+
+      - name: Check out the staged release files
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          path: payload
+          sparse-checkout: .dory-release-stage
+          persist-credentials: false
+
+      - name: Verify and publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DORY_UPDATE_PUBLIC_KEY: ${{ vars.DORY_UPDATE_PUBLIC_KEY }}
+        run: |
+          git -C publisher ls-tree -r HEAD > "$RUNNER_TEMP/dory-publisher-tree"
+          git -C payload ls-tree -r HEAD | awk -F '\t' '$2 !~ /^\.dory-release-stage\//' > "$RUNNER_TEMP/dory-payload-tree"
+          cmp "$RUNNER_TEMP/dory-publisher-tree" "$RUNNER_TEMP/dory-payload-tree"
+          bash publisher/Scripts/publish-macos.sh "$PWD/payload/.dory-release-stage" "$GITHUB_REF_NAME"
