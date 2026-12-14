@@ -34,7 +34,7 @@ fi
 
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 python3 "$script_dir/validate-release.py" "$stage" "$base/download/$tag" "$version" \
-  "${latest#v}" "$work/previous.xml" > "$work/manifest"
+  "${latest#v}" "$work/previous.xml" "$work/notes.md" > "$work/manifest"
 names=()
 {
   IFS= read -r source_commit
@@ -46,13 +46,16 @@ marker="Source commit: $source_commit"
 
 if [[ $current == true ]]; then
   draft=$(gh release view "$tag" --repo "$repo" --json body,databaseId,isDraft,isPrerelease)
-  jq -e --arg marker "$marker" '.isDraft and (.isPrerelease | not) and (.body | split("\n") | any(. == $marker))' <<< "$draft" >/dev/null \
+  jq -e --arg marker "$marker" '.isDraft and (.isPrerelease | not) and (.body | gsub("\r"; "") | split("\n") | any(. == $marker))' <<< "$draft" >/dev/null \
     || fail 'The existing draft belongs to a different source commit.'
+  gh release edit "$tag" --repo "$repo" --notes-file "$work/notes.md"
 else
-  gh release create "$tag" --repo "$repo" --target main --title "Dory $version" --notes "$marker" --draft
-  draft=$(gh release view "$tag" --repo "$repo" --json databaseId,isDraft,isPrerelease)
-  jq -e '.isDraft and (.isPrerelease | not)' <<< "$draft" >/dev/null || fail 'Expected a stable release draft.'
+  gh release create "$tag" --repo "$repo" --target main --title "Dory $version" --notes-file "$work/notes.md" --draft
 fi
+draft=$(gh release view "$tag" --repo "$repo" --json body,databaseId,isDraft,isPrerelease)
+jq -e '.isDraft and (.isPrerelease | not)' <<< "$draft" >/dev/null || fail 'Expected a stable release draft.'
+[[ $(jq -r .body <<< "$draft" | tr -d '\r') == "$(cat "$work/notes.md")" ]] \
+  || fail 'GitHub draft notes do not match the signed release notes.'
 release_id=$(jq -er '.databaseId | numbers' <<< "$draft")
 
 read_assets() {

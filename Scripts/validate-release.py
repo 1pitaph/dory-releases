@@ -58,7 +58,18 @@ class SparkleVerifier:
         return items[0], build
 
 
-def validate(stage, prefix, version, previous_version, previous_feed, verifier):
+def release_body(item, source_commit):
+    descriptions = item.findall("description")
+    if len(descriptions) != 1 or descriptions[0].get(SPARKLE + "format") != "markdown":
+        raise ValueError("Expected a single embedded Markdown description.")
+    notes = (descriptions[0].text or "").strip()
+    if not re.search(r"^- .*?[\u3400-\u9fff]", notes, re.MULTILINE) or re.search(r"[<>]|Source commit:", notes):
+        raise ValueError("Missing or invalid Chinese release notes.")
+    # Keep the provenance line usable by the source workflow, but out of the rendered notes.
+    return f"{notes}\n\n<!--\nSource commit: {source_commit}\n-->\n"
+
+
+def validate(stage, prefix, version, previous_version, previous_feed, verifier, notes_path):
     if stage.is_symlink() or not stage.is_dir():
         raise ValueError("Expected a staged release directory.")
     files = {file.name: file for file in stage.iterdir()}
@@ -101,15 +112,17 @@ def validate(stage, prefix, version, previous_version, previous_feed, verifier):
             raise ValueError(f"Incorrect appcast length for {name}.")
         verifier.verify(asset, enclosure.attrib[f"{SPARKLE}edSignature"])
 
-    print(marker.decode().strip())
+    commit = marker.decode().strip()
+    notes_path.write_text(release_body(item, commit), encoding="utf-8")
+    print(commit)
     print("appcast.xml", *assets, sep="\n")
 
 
 if __name__ == "__main__":
     try:
-        stage, prefix, version, previous_version, previous_feed = sys.argv[1:]
+        stage, prefix, version, previous_version, previous_feed, notes_path = sys.argv[1:]
         with TemporaryDirectory() as scratch:
             verifier = SparkleVerifier(Path(scratch), os.environ["DORY_UPDATE_PUBLIC_KEY"])
-            validate(Path(stage), prefix, version, previous_version, Path(previous_feed), verifier)
+            validate(Path(stage), prefix, version, previous_version, Path(previous_feed), verifier, Path(notes_path))
     except (ET.ParseError, KeyError, OSError, ValueError) as error:
         sys.exit(f"Invalid staged release: {error}")
