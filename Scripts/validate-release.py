@@ -3,6 +3,7 @@
 """Verify the staged Sparkle feed and assets, then list the files to upload."""
 
 import base64
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -27,6 +28,7 @@ class SparkleVerifier:
         self.key.write_bytes(ED25519_HEADER + key)
         self.signature = scratch / "signature"
         self.feed_content = scratch / "feed-content"
+        self.installer_manifest = scratch / "installer.sha256"
 
     def verify(self, file, signature):
         signature_bytes = base64.b64decode(signature, validate=True)
@@ -40,6 +42,16 @@ class SparkleVerifier:
         )
         if result.returncode:
             raise ValueError(f"Signature verification failed for {file.name}.")
+
+    def installer(self, files, name):
+        # Authenticate the notarized image together with its exact feed and source marker.
+        if files[name].stat().st_size == 0:
+            raise ValueError("The DMG installer is empty.")
+        self.installer_manifest.write_text("".join(
+            f"{hashlib.sha256(files[asset].read_bytes()).hexdigest()}  {asset}\n"
+            for asset in (name, "appcast.xml", "source-commit.txt")
+        ), encoding="ascii")
+        self.verify(self.installer_manifest, files["installer.sig"].read_text(encoding="ascii").strip())
 
     def feed(self, file, version):
         data = file.read_bytes()
@@ -101,8 +113,10 @@ def validate(stage, prefix, version, previous_version, previous_feed, verifier, 
             raise ValueError("The delta must update from the current stable build.")
         assets[f"DoryUI{build}-{previous_build}.delta"] = delta
 
-    if files.keys() != {"source-commit.txt", "appcast.xml", *assets}:
+    installer = f"Dory-{version}.dmg"
+    if files.keys() != {"source-commit.txt", "appcast.xml", installer, "installer.sig", *assets}:
         raise ValueError("Unexpected staged release asset set.")
+    verifier.installer(files, installer)
     for name, enclosure in assets.items():
         asset = files[name]
         if enclosure.attrib["url"] != f"{prefix}/{name}":
@@ -115,7 +129,7 @@ def validate(stage, prefix, version, previous_version, previous_feed, verifier, 
     commit = marker.decode().strip()
     notes_path.write_text(release_body(item, commit), encoding="utf-8")
     print(commit)
-    print("appcast.xml", *assets, sep="\n")
+    print(installer, "appcast.xml", *assets, sep="\n")
 
 
 if __name__ == "__main__":

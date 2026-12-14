@@ -17,7 +17,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 download() {
   curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-    --connect-timeout 10 --max-time 20 --output "$2" "$1"
+    --connect-timeout 10 --max-time 90 --output "$2" "$1"
 }
 
 releases=$(gh release list --repo "$repo" --limit 100 --json tagName,isDraft,isPrerelease,isLatest)
@@ -97,12 +97,15 @@ for name in "${names[@]}"; do
 done
 
 gh release edit "$tag" --repo "$repo" --draft=false --latest
+installer="Dory-$version.dmg"
 for attempt in {1..6}; do
   if download "$base/latest/download/appcast.xml?dory=$tag-$attempt" "$work/public.xml" \
-    && cmp -s "$stage/appcast.xml" "$work/public.xml"; then
-    printf 'Published Dory %s and verified the public appcast.\n' "$version"
+    && cmp -s "$stage/appcast.xml" "$work/public.xml" \
+    && download "$base/download/$tag/$installer" "$work/public.dmg" \
+    && cmp -s "$stage/$installer" "$work/public.dmg"; then
+    printf 'Published Dory %s and verified the public DMG and appcast.\n' "$version"
     exit 0
   fi
   [[ $attempt == 6 ]] || sleep 5
 done
-fail 'The stable release was promoted but its anonymous appcast could not be verified.'
+fail 'The release is public but its DMG or appcast could not be verified.'
