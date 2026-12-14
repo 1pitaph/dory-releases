@@ -111,7 +111,9 @@ def validate(stage, prefix, version, previous_version, previous_feed, verifier, 
         delta = deltas[0]
         if delta.get(f"{SPARKLE}deltaFrom") != previous_build:
             raise ValueError("The delta must update from the current stable build.")
-        assets[f"DoryUI{build}-{previous_build}.delta"] = delta
+        # Sparkle names deltas after the destination app. Build 950 renamed DoryUI.app.
+        app_name = "Dory" if int(build) >= 950 else "DoryUI"
+        assets[f"{app_name}{build}-{previous_build}.delta"] = delta
 
     installer = f"Dory-{version}.dmg"
     if files.keys() != {"source-commit.txt", "appcast.xml", installer, "installer.sig", *assets}:
